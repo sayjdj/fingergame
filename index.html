@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Magic Touch & Bubble Pop</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Touch Optimized CSS */
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: linear-gradient(45deg, #ff9a9e 0%, #fecfef 99%, #fecfef 100%);
+            background-size: 400% 400%;
+            animation: gradientBG 15s ease infinite;
+            touch-action: none; /* Prevent zooming and scrolling */
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+
+        @keyframes gradientBG {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 10;
+        }
+
+        /* Overlay */
+        #start-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(255, 255, 255, 0.8);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+            cursor: pointer;
+            transition: opacity 0.5s ease;
+        }
+
+        .start-text {
+            font-size: 3rem;
+            font-weight: bold;
+            color: #ff6b6b;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+            animation: pulse 1.5s infinite;
+            text-align: center;
+            padding: 20px;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+    </style>
+</head>
+<body>
+    <div id="start-overlay">
+        <div class="start-text">Magic Touch & Bubble Pop<br><span style="font-size: 1.5rem">Tap to Start!</span></div>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        // Game state
+        let gameStarted = false;
+
+        // Audio Context
+        let audioCtx;
+
+        function initAudio() {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            audioCtx = new AudioContext();
+        }
+
+        function playPopSound() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+
+            osc.type = 'sine';
+
+            // Rapid pitch drop
+            osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.1);
+
+            gainNode.gain.setValueAtTime(0.5, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.1);
+        }
+
+        function playChimeSound(x, y) {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+
+            osc.type = 'triangle';
+
+            // Pitch based on x position to make it varied
+            const baseFreq = 400 + (x / window.innerWidth) * 400;
+            osc.frequency.setValueAtTime(baseFreq, audioCtx.currentTime);
+
+            gainNode.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.3);
+        }
+
+        // Canvas Setup
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+
+        function resizeCanvas() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // Game Entities
+        const emojis = ['🐻', '🐱', '🐰', '🐸', '🐼', '🐯'];
+        const colors = ['#FF6B6B', '#4ECDC4', '#45B7D1', '#FDCB6E', '#6C5CE7', '#A8E6CF'];
+
+        let bubbles = [];
+        let particles = [];
+
+        class Bubble {
+            constructor() {
+                this.radius = 40 + Math.random() * 30; // 40 to 70
+                this.x = Math.random() * (width - this.radius * 2) + this.radius;
+                this.y = height + this.radius;
+                this.speed = 1 + Math.random() * 2; // slow drift upwards
+                this.wobbleSpeed = 0.02 + Math.random() * 0.03;
+                this.wobbleAmount = 1 + Math.random() * 2;
+                this.wobblePhase = Math.random() * Math.PI * 2;
+                this.emoji = emojis[Math.floor(Math.random() * emojis.length)];
+                this.color = colors[Math.floor(Math.random() * colors.length)];
+                this.popped = false;
+            }
+
+            update() {
+                this.y -= this.speed;
+                this.wobblePhase += this.wobbleSpeed;
+            }
+
+            draw(ctx) {
+                const drawX = this.x + Math.sin(this.wobblePhase) * this.wobbleAmount;
+
+                // Draw bubble
+                ctx.beginPath();
+                ctx.arc(drawX, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color + '66'; // add alpha
+                ctx.fill();
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = this.color;
+                ctx.stroke();
+
+                // Highlight
+                ctx.beginPath();
+                ctx.arc(drawX - this.radius * 0.3, this.y - this.radius * 0.3, this.radius * 0.2, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(255,255,255,0.6)';
+                ctx.fill();
+
+                // Draw emoji
+                ctx.font = `${this.radius}px Arial`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(this.emoji, drawX, this.y);
+            }
+        }
+
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 2 + Math.random() * 6;
+                this.vx = Math.cos(angle) * speed;
+                this.vy = Math.sin(angle) * speed;
+                this.radius = 3 + Math.random() * 5;
+                this.life = 1.0;
+                this.decay = 0.02 + Math.random() * 0.03;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vy += 0.1; // gravity
+                this.life -= this.decay;
+            }
+
+            draw(ctx) {
+                ctx.globalAlpha = Math.max(0, this.life);
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                ctx.globalAlpha = 1.0;
+            }
+        }
+
+        function spawnBubble() {
+            if (Math.random() < 0.03) { // Adjust frequency
+                bubbles.push(new Bubble());
+            }
+        }
+
+        function createExplosion(x, y, color, count = 20) {
+            for (let i = 0; i < count; i++) {
+                particles.push(new Particle(x, y, color || colors[Math.floor(Math.random() * colors.length)]));
+            }
+        }
+
+        // Animation Loop
+        function animate() {
+            ctx.clearRect(0, 0, width, height);
+
+            if (gameStarted) {
+                spawnBubble();
+
+                // Update & Draw Bubbles
+                for (let i = bubbles.length - 1; i >= 0; i--) {
+                    const b = bubbles[i];
+                    b.update();
+                    b.draw(ctx);
+                    if (b.y < -b.radius) {
+                        bubbles.splice(i, 1);
+                    }
+                }
+
+                // Update & Draw Particles
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    const p = particles[i];
+                    p.update();
+                    p.draw(ctx);
+                    if (p.life <= 0) {
+                        particles.splice(i, 1);
+                    }
+                }
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        // Input Handling
+        function handleInteraction(clientX, clientY) {
+            if (!gameStarted) return;
+
+            let hitBubble = false;
+
+            // Check bubbles in reverse to hit the top ones first
+            for (let i = bubbles.length - 1; i >= 0; i--) {
+                const b = bubbles[i];
+                const drawX = b.x + Math.sin(b.wobblePhase) * b.wobbleAmount;
+                const dist = Math.hypot(clientX - drawX, clientY - b.y);
+
+                if (dist <= b.radius) {
+                    // Hit!
+                    createExplosion(drawX, b.y, b.color, 30);
+                    playPopSound();
+                    bubbles.splice(i, 1);
+                    hitBubble = true;
+                    break; // only pop one bubble per touch
+                }
+            }
+
+            if (!hitBubble) {
+                createExplosion(clientX, clientY, null, 15);
+                playChimeSound(clientX, clientY);
+            }
+        }
+
+        // Event Listeners
+        const overlay = document.getElementById('start-overlay');
+
+        function startGame(e) {
+            e.preventDefault();
+            initAudio();
+            // Resume context if suspended (common on mobile)
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            gameStarted = true;
+            overlay.style.opacity = '0';
+            setTimeout(() => {
+                overlay.style.display = 'none';
+            }, 500);
+
+            // Initial bubbles
+            for(let i=0; i<3; i++) {
+                setTimeout(() => bubbles.push(new Bubble()), i*800);
+            }
+
+            playChimeSound(width/2, height/2); // confirmation sound
+        }
+
+        overlay.addEventListener('touchstart', startGame, { passive: false });
+        overlay.addEventListener('mousedown', startGame, { passive: false });
+
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                handleInteraction(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
+            }
+        }, { passive: false });
+
+        canvas.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            handleInteraction(e.clientX, e.clientY);
+        }, { passive: false });
+
+        // Prevent default touch behaviors globally just in case
+        document.addEventListener('touchmove', function (e) {
+            e.preventDefault();
+        }, { passive: false });
+
+
+        // Start loop
+        requestAnimationFrame(animate);
+
+    </script>
+</body>
+</html>
